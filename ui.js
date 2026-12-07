@@ -31,12 +31,42 @@ function suggestions(){
   const labels=new Set(data.rows.map(r=>r.description).filter(Boolean));$('descs').replaceChildren(...[...labels].sort().map(v=>new Option(v,v)));
 }
 const storage=syncedCash;
+// The standard file picker also works on phones. Consultations never upload data.
+const workbookInput = document.createElement('input');
+workbookInput.type = 'file';
+workbookInput.accept = '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+workbookInput.hidden = true;
+const consultButton = button('Consultar arquivo do OneDrive', () => workbookInput.click());
+$('accessGate').append(consultButton, workbookInput);
+const canEditFolder = typeof window.showDirectoryPicker === 'function';
+workbookInput.onchange = async () => {
+  const file = workbookInput.files[0];
+  if (!file) return;
+  consultButton.disabled = true;
+  try {
+    const next = await readWorkbook(file);
+    if (!next.rows.length) throw Error('O arquivo escolhido não contém lançamentos.');
+    linked = false;
+    apply(next);
+    $('connection').textContent = next.rows.length + ' lançamentos do arquivo · Somente consulta';
+    route('painel');
+  } catch (error) {
+    note(errorText(error));
+  } finally {
+    consultButton.disabled = false;
+    workbookInput.value = '';
+  }
+};
 function access(){
   const needConnection=!linked;
   $('accessGate').hidden=!needConnection;
-  $('enableEditor').hidden=false;
+  $('enableEditor').hidden=!canEditFolder;
+  $('accessGate').querySelector('h2').textContent=loaded?'Consulta do arquivo':'Abrir seu fluxo de caixa';
+  consultButton.textContent=loaded?'Escolher outro arquivo':'Consultar arquivo do OneDrive';
+  for(const name of Object.keys(titles)) $('page-'+name).hidden=!loaded || name!==page;
+  $('newLink').hidden=!linked || page==='lancamento';
   $('enableEditor').textContent='Abrir pasta do caixa';
-  $('accessText').textContent='Na primeira abertura, escolha a pasta Fluxo de caixa sincronizada pelo OneDrive neste computador. Cada alteração é gravada nessa pasta ao salvar.';
+  $('accessText').textContent='' + (loaded ? 'O painel mostra os valores da planilha selecionada. Alterações gravadas separadamente na pasta Registros do caixa só aparecem no modo de edição por pasta.' : (canEditFolder ? 'Para lançar e editar, abra a pasta Fluxo de caixa sincronizada neste computador. Para consultar, selecione a planilha do OneDrive.' : 'Selecione a planilha do caixa em Arquivos ou OneDrive. A consulta abre neste navegador.')) ;
   $('launchEditor').hidden=true;
   $('editLink').hidden=true;
   for(const form of [f,$('catalogForm')])for(const control of form.elements)control.disabled=needConnection;
@@ -219,5 +249,5 @@ $('catalogSearch').oninput=catalog;for(const k of ['reconMonth','reconSearch','r
 route();
 
 storage.restore().then(fresh=>{
-  if(fresh&&!linked){connected(fresh);route(location.hash.slice(1));}
+  if(fresh&&!loaded){connected(fresh);route(location.hash.slice(1));}
 }).catch(e=>note(errorText(e)));
